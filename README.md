@@ -8,7 +8,7 @@ the claim can be checked rather than repeated.
 
 ```toml
 [dependencies]
-openkal-musl = "0.30.3"
+openkal-musl = "0.30.4"
 ```
 
 The package states compatible ranges for the packages beneath it: OpenKal ^0.26,
@@ -653,6 +653,22 @@ second, which is what every C library for that environment does. It is here
 rather than beneath because openkal is deliberately literal about names: it
 passes on the name it was given and does not know that a program is a kind of
 file.
+
+## Nothing beyond the three streams (0.30.4)
+
+`posix_spawn_file_actions_addclosefrom_np(&fa, 3)` starts a program that holds
+standard input, output and error and no other descriptor, the meaning the word has
+in the C libraries that define it. A start conveys the directories this program
+holds (0.27.0) as descriptors past the three; a program of another environment ---
+a compiler, a shell --- does not read them and passes them on to what it starts.
+After the action the start conveys no grant list at all, so neither a descriptor
+nor a variable naming one reaches the program, and its environment is the one it
+was given. `lowfd` other than 3 is `ENOSYS`: at or below two it would close a
+standard position, which `addclose` already refuses, and above three it would keep
+some grants and not others by a position no caller can name. The default does not
+change: a program started without the action receives the directories, so an
+openkal program started by a confined one is no less confined. `examples/grants`
+starts `/bin/ls` and `/usr/bin/env` both ways.
 
 ## The system `uname` reports (0.29.7)
 

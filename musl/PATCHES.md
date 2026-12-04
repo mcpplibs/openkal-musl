@@ -548,6 +548,11 @@ value meaning "no stream", and zero --- the value that looks like one --- means
 the opposite. It used to be accepted and not performed, which handed a program
 the standard input its caller had just taken away.
 
+**`posix_spawn_file_actions_addclosefrom_np` (0.30.4).** A new file action,
+`FDOP_CLOSEFROM` in `fdop.h`, with the declaration beside `addfchdir_np` under
+`_BSD_SOURCE`/`_GNU_SOURCE`. From descriptor three it is a start that conveys no
+grant list (`port/src/okm_spawn.c`); any other `lowfd` is `ENOSYS`.
+
 **A signal aimed at this program performs its default action, and `abort` works
 because of it.** `SYS_tkill` and `SYS_tgkill` had no case, so musl's `raise`
 answered `ENOSYS` and `abort` --- which raises, uninstalls, raises again and then

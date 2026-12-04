@@ -869,7 +869,9 @@ jobs:
       # read-only directories, it starts a program through posix_spawn, which
       # creates nothing in the one it runs in. port/src/okm_spawn.c. A program
       # records the root it holds at its own request (okm_preopen.h), and the
-      # record names an absent name asked about and a file read.
+      # record names an absent name asked about and a file read. A program of
+      # another environment started after addclosefrom_np(3) holds the three
+      # streams only, and exactly the environment it was given (0.30.4).
       - name: posix_spawn gives on the directories a program holds, and their rights
         env:
           MCPP_TARGET: ${{ matrix.target }}
