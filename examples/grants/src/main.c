@@ -75,6 +75,53 @@ static int recorded(const char* dir, char kind, const char* leaf)
 	return 0;
 }
 
+/* A PROGRAM OF ANOTHER ENVIRONMENT (0.30.4, openkal-musl#93): `path' started
+ * with `argv' and exactly `envp', its standard output read whole. `closefrom'
+ * is the descriptor `posix_spawn_file_actions_addclosefrom_np' is given, or -1
+ * for none. Returns posix_spawn's answer. */
+static int external(const char* path, char* const argv[], char* const envp[], int closefrom,
+                    char* out, size_t cap)
+{
+	int p[2];
+	if (pipe(p) != 0) return errno;
+	posix_spawn_file_actions_t fa;
+	posix_spawn_file_actions_init(&fa);
+	posix_spawn_file_actions_adddup2(&fa, p[1], 1);
+	int e = closefrom >= 0 ? posix_spawn_file_actions_addclosefrom_np(&fa, closefrom) : 0;
+	pid_t pid = 0;
+	if (!e) e = posix_spawn(&pid, path, &fa, 0, argv, envp);
+	posix_spawn_file_actions_destroy(&fa);
+	close(p[1]);
+	size_t used = 0;
+	if (!e) {
+		ssize_t got;
+		while (used + 1 < cap && (got = read(p[0], out + used, cap - 1 - used)) > 0) used += (size_t)got;
+		int status = 0;
+		waitpid(pid, &status, 0);
+	}
+	out[used] = 0;
+	close(p[0]);
+	return e;
+}
+
+/* The descriptors past the three that `ls -l /proc/self/fd' lists, less the
+ * one ls opened to list them. */
+static int descriptors_past_three(const char* listing)
+{
+	int n = 0;
+	for (const char* line = listing; line && *line;) {
+		const char* end = strchr(line, '\n');
+		const char* arrow = strstr(line, " -> ");
+		if (arrow && (!end || arrow < end)) {
+			const char* number = arrow;
+			while (number > line && number[-1] != ' ') number--;
+			if (atoi(number) >= 3 && strncmp(arrow + 4, "/proc/", 6) != 0) n++;
+		}
+		line = end ? end + 1 : 0;
+	}
+	return n;
+}
+
 /* The second program: the third, through posix_spawn. */
 static int child(void)
 {
@@ -178,6 +225,42 @@ int main(int argc, char** argv)
 		char record[4096];
 		snprintf(record, sizeof record, "%s/record", dir);
 		unlink(record); unlink(present);
+	}
+	/* A PROGRAM OF ANOTHER ENVIRONMENT, STARTED WITH NOTHING BEYOND THE THREE
+	 * STREAMS (0.30.4, openkal-musl#93). Started as usual it receives the
+	 * directories this program holds as descriptors it does not read; started
+	 * after `posix_spawn_file_actions_addclosefrom_np(&fa, 3)' it holds only
+	 * the three, and its environment is exactly the one it was given. */
+	if (access("/proc/self/fd", F_OK) == 0 && access("/bin/ls", X_OK) == 0 && access("/usr/bin/env", X_OK) == 0) {
+		static char listing[65536];
+		char* ls_argv[] = { "ls", "-l", "/proc/self/fd", 0 };
+		char* given[] = { "OKM_GIVEN=1", "OKM_SECOND=two words", 0 };
+		const int plain = external("/bin/ls", ls_argv, given, -1, listing, sizeof listing);
+		check(plain == 0 && descriptors_past_three(listing) > 0,
+		      "a program of another environment started as usual receives the directories as descriptors");
+		const int bare = external("/bin/ls", ls_argv, given, 3, listing, sizeof listing);
+		check(bare == 0 && descriptors_past_three(listing) == 0,
+		      "started after addclosefrom_np(3) it holds nothing beyond the three streams");
+		if (bare != 0 || descriptors_past_three(listing) != 0) printf("%s", listing);
+		char* env_argv[] = { "env", 0 };
+		const int e = external("/usr/bin/env", env_argv, given, 3, listing, sizeof listing);
+		check(e == 0 && !strcmp(listing, "OKM_GIVEN=1\nOKM_SECOND=two words\n"),
+		      "and its environment is exactly the one it was given");
+		if (e != 0 || strcmp(listing, "OKM_GIVEN=1\nOKM_SECOND=two words\n")) printf("%s", listing);
+		posix_spawn_file_actions_t fa;
+		posix_spawn_file_actions_init(&fa);
+		posix_spawn_file_actions_addclosefrom_np(&fa, 4);
+		pid_t pid = 0;
+		check(posix_spawn(&pid, "/usr/bin/env", &fa, 0, env_argv, given) == ENOSYS,
+		      "keeping some grants and not others (addclosefrom_np(4)) is refused");
+		posix_spawn_file_actions_destroy(&fa);
+		posix_spawn_file_actions_init(&fa);
+		posix_spawn_file_actions_addclosefrom_np(&fa, 1);
+		check(posix_spawn(&pid, "/usr/bin/env", &fa, 0, env_argv, given) == ENOSYS,
+		      "and so is closing a standard stream (addclosefrom_np(1))");
+		posix_spawn_file_actions_destroy(&fa);
+	} else {
+		printf("   this system has no /proc/self/fd: the program of another environment is not observed\n");
 	}
 	rmdir(made);
 	printf("-- failures: %d --\n", failures);

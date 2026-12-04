@@ -312,7 +312,7 @@ static int seed(struct kal_spawn_streams* s, int* placed)
  * `execve' that gets an unbound program is where this port has always been; a
  * caller that gets no program is worse. The difference is recorded in
  * musl/PATCHES.md and is what `KAL_PROCESS_PROP_BOUND_LIFETIME' is for. */
-static int start_program(int bound, kal_uintptr nulls, struct kal_job* unit, struct kal_dir work,
+static int start_program(int bound, int convey, kal_uintptr nulls, struct kal_job* unit, struct kal_dir work,
                          const char* work_name, struct okm_at* at,
                          const char** a_ptr, const kal_uintptr* a_len, int argc,
                          const char** e_ptr, const kal_uintptr* e_len, int envc,
@@ -348,7 +348,11 @@ static int start_program(int bound, kal_uintptr nulls, struct kal_job* unit, str
 	 * asked as before. */
 	struct kal_preopen grants[16];
 	kal_uintptr granted = 0;
-	if ((props & KAL_PROCESS_PROP_GRANT_DIR) && work_name && work_name[0]) {
+	/* `convey' is false for a start that asked for nothing beyond the three
+	 * streams (`posix_spawn_file_actions_addclosefrom_np(&fa, 3)', 0.30.4): no
+	 * grant list at all, so no descriptor past the three and no variable naming
+	 * one reaches the program. An empty list would still be a variable. */
+	if (convey && (props & KAL_PROCESS_PROP_GRANT_DIR) && work_name && work_name[0]) {
 		grants[granted++] = (struct kal_preopen){ work, work_name, slen(work_name) };
 		for (int i = 0; i < okm_preopen_count() && granted < 16; i++) {
 			struct kal_dir d;
@@ -470,6 +474,7 @@ int __okm_spawn_common(pid_t* restrict res, const char* restrict path,
 	 * general mechanism for passing handles can always provide. */
 	struct kal_spawn_streams streams = { { 0 }, { 0 }, { 0 } };
 	int placed = 0;                 /* a stream of the caller's choosing */
+	int convey = 1;                 /* the directories this program holds (0.30.4) */
 	int refused = seed(&streams, &placed);
 
 	/* Files a file action opened. They belong to this call rather than to the
@@ -572,6 +577,18 @@ int __okm_spawn_common(pid_t* restrict res, const char* restrict path,
 				 * not one a caller could name either. */
 				if (op->fd > 2) break;
 				refused = ENOSYS;
+				break;
+			/* NOTHING BEYOND THE THREE STREAMS (0.30.4, openkal-musl#93). The
+			 * word other C libraries have for "the started program holds no
+			 * descriptor from `lowfd' on", kept with that meaning. Above two the
+			 * only descriptors a start conveys are the directories it grants
+			 * (openkal 7.13), so from three it is a start that grants none; at
+			 * or below two it would close a standard position, which the case
+			 * above refuses, and above three it would keep some grants and not
+			 * others by a position no caller can name, so both are refused. */
+			case FDOP_CLOSEFROM:
+				if (op->fd == 3) convey = 0;
+				else refused = ENOSYS;
 				break;
 			/* ANSWERED SINCE 0.12, BECAUSE openkal 0.11 GAVE A SPAWN A SECOND
 			 * DIRECTORY. Both of these say the same thing --- run the program
@@ -681,7 +698,7 @@ int __okm_spawn_common(pid_t* restrict res, const char* restrict path,
 	 * else entirely. Passing it now closes that, and it closes the `fork' route
 	 * as well: a copy that chdir'd has its own `okm_cwd_dir', and the `execve'
 	 * it then performs reaches this line. */
-	int e = start_program(bound, nulls, want_unit, where_held ? where : okm_cwd_dir,
+	int e = start_program(bound, convey, nulls, want_unit, where_held ? where : okm_cwd_dir,
 	                      where_held ? where_name : okm_cwd_path(), &at, a_ptr, a_len, argc,
 	                      e_ptr, e_len, envc, &streams, &child);
 
