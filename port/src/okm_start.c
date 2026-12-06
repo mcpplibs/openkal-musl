@@ -113,9 +113,28 @@ void __init_tls(size_t* aux)
 
 extern char** __environ;
 
-static char*  g_argv_store[256];
-static char*  g_envp_store[512];
+/* THE VECTORS ARE AS LONG AS WHAT THE PROGRAM WAS STARTED WITH (0.30.5). They
+ * were arrays of 256 and 512 entries, and a program started with more was given
+ * the first 255 arguments in `main' and the first 511 variables in `environ',
+ * and nothing said so --- under openkal 0.26, whose start is bounded by the
+ * system alone (clause 7.6). Measured through mcpplibs.os's tests over
+ * openkal-platform 0.31.0 to 0.32.1: started with 2004 arguments, `main' was
+ * given 255. Each is now allocated for its count; a program the environment
+ * gives no memory for what it was started with ends, saying so. */
+static char*  g_argv_none[1];
+static char** g_argv = g_argv_none;
 static int    g_argc;
+
+static _Noreturn void okm_no_memory_for(const char* what)
+{
+	static const char head[] = "openkal-musl: no memory for the program's ";
+	char m[sizeof head + 32];
+	size_t n = 0;
+	for (size_t i = 0; i + 1 < sizeof head; i++) m[n++] = head[i];
+	for (size_t i = 0; what[i] && n + 2 < sizeof m; i++) m[n++] = what[i];
+	m[n++] = '\n';
+	kal_abort(m, n);
+}
 
 static char* dup_counted(const char* s, size_t n)
 {
@@ -138,22 +157,27 @@ static void okm_take_args(void)
 	 * this library is precisely the consumer that must not depend on which way
 	 * it was reached. A capacity of zero asks for the length; asking twice is
 	 * cheaper than a buffer that might be too small. */
-	/* What a first taking copied stays allocated: a constructor may hold a
-	 * pointer to it (`__progname' is one). */
+	/* What a first taking copied stays allocated, and its vector: a
+	 * constructor may hold a pointer to either (`__progname' is one). */
 	const kal_uintptr argc = kal_env_arg_count();
-	g_argc = 0;
-	for (kal_uintptr i = 0; i < argc && g_argc < 255; i++) {
+	if (argc > (kal_uintptr)INT_MAX - 1) okm_no_memory_for("arguments");
+	char** v = kal_alloc((argc + 1) * sizeof(char*), _Alignof(char*));
+	if (!v) okm_no_memory_for("arguments");
+	int n = 0;
+	for (kal_uintptr i = 0; i < argc; i++) {
 		const kal_intptr len = kal_env_arg(i, 0, 0);
 		if (len < 0) break;
 		char* p = kal_alloc((kal_uintptr)len + 1, 1);
-		if (!p) break;
+		if (!p) okm_no_memory_for("arguments");
 		if (kal_env_arg(i, p, (kal_uintptr)len) != len) { kal_free(p, (kal_uintptr)len + 1, 1); break; }
 		p[len] = 0;
-		g_argv_store[g_argc++] = p;
+		v[n++] = p;
 	}
-	g_argv_store[g_argc] = 0;
+	v[n] = 0;
+	g_argv = v;
+	g_argc = n;
 
-	__progname = __progname_full = g_argc ? g_argv_store[0] : (char*)"";
+	__progname = __progname_full = g_argc ? g_argv[0] : (char*)"";
 	for (char* q = __progname_full; *q; q++) if (*q == '/') __progname = q + 1;
 }
 
@@ -168,30 +192,33 @@ void __okm_init_env(void)
 	 * program runs, so the index holds across the two calls. */
 	int envc = 0;
 	const kal_uintptr n = kal_env_var_count();
-	for (kal_uintptr i = 0; i < n && envc < 511; i++) {
+	if (n > (kal_uintptr)INT_MAX - 1) okm_no_memory_for("variables");
+	char** envp = kal_alloc((n + 1) * sizeof(char*), _Alignof(char*));
+	if (!envp) okm_no_memory_for("variables");
+	for (kal_uintptr i = 0; i < n; i++) {
 		const kal_intptr nlen = kal_env_var_at(i, 0, 0);
 		if (nlen < 0) break;
 		char* name = kal_alloc((kal_uintptr)nlen + 1, 1);
-		if (!name) break;
+		if (!name) okm_no_memory_for("variables");
 		if (kal_env_var_at(i, name, (kal_uintptr)nlen) != nlen) break;
 		name[nlen] = 0;
 
 		const kal_intptr vlen = kal_env_var(name, (kal_uintptr)nlen, 0, 0);
 		const kal_uintptr have = vlen < 0 ? 0 : (kal_uintptr)vlen;
 		char* p = kal_alloc((kal_uintptr)nlen + have + 2, 1);
-		if (!p) break;
+		if (!p) okm_no_memory_for("variables");
 		for (kal_intptr k = 0; k < nlen; k++) p[k] = name[k];
 		p[nlen] = '=';
 		if (have) kal_env_var(name, (kal_uintptr)nlen, p + nlen + 1, have);
 		p[nlen + 1 + have] = 0;
 		kal_free(name, (kal_uintptr)nlen + 1, 1);
-		g_envp_store[envc++] = p;
+		envp[envc++] = p;
 	}
-	g_envp_store[envc] = 0;
-	__environ = g_envp_store;
+	envp[envc] = 0;
+	__environ = envp;
 }
 
-char** __okm_argv(void) { return g_argv_store; }
+char** __okm_argv(void) { return g_argv; }
 int    __okm_argc(void) { return g_argc; }
 
 /* --- the hand-over ----------------------------------------------------------- */
@@ -488,6 +515,6 @@ int __libc_start_main(int (*main_fn)(int, char**, char**), int argc, char** argv
 	okm_take_args();
 
 	__libc_start_init();
-	exit(main_fn(g_argc, g_argv_store, __environ));
+	exit(main_fn(g_argc, g_argv, __environ));
 	return 0;
 }

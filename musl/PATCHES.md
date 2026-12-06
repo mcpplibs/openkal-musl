@@ -548,6 +548,11 @@ value meaning "no stream", and zero --- the value that looks like one --- means
 the opposite. It used to be accepted and not performed, which handed a program
 the standard input its caller had just taken away.
 
+**The arguments and the variables, as many as the program was given (0.30.5).**
+`__libc_start_main` and `ok_main` hand `main` vectors allocated for the counts
+openkal answers (`port/src/okm_start.c`); they were arrays of 256 and 512
+entries, which cut a larger start short without a word.
+
 **`posix_spawn_file_actions_addclosefrom_np` (0.30.4).** A new file action,
 `FDOP_CLOSEFROM` in `fdop.h`, with the declaration beside `addfchdir_np` under
 `_BSD_SOURCE`/`_GNU_SOURCE`. From descriptor three it is a start that conveys no
