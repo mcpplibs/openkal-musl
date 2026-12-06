@@ -1,7 +1,7 @@
 [package]
 namespace   = "mcpplibs"
 name        = "openkal-musl"
-version     = "0.30.5"
+version     = "0.30.6"
 # `embed' and `exclude' on a dependency edge (the allocator, below) are mcpp
 # 2026.11.2.1's; an older engine refuses the edge rather than building a C
 # library without its allocator.
@@ -882,8 +882,22 @@ sources = [
 #
 # Without it the clang driver picks the linker its target needs, which is what a
 # retargetable driver is for.
+#
+# THE PROGRAM EXPORTS NOTHING (0.30.6), BECAUSE ONE KIND OF NAME IS NOT BOUND AS
+# THE PARAGRAPH ABOVE SAYS. A weak definition is coalesced by the loader across
+# every image that exports one, by name: the program's C++ `operator new', from
+# the run-time above this library, became the one a system framework called.
+# Measured on aarch64-macos (mcpplibs.os's hosted tests over openkal-platform
+# 0.32.2): Security.framework, which openkal-macos loads to ask whether the
+# keychain is locked (openkal.secret), sent a message through CoreAnalytics on
+# a dispatch worker; that thread's `operator new' was the program's, its
+# `malloc' this library's, and this library has no state for a thread it never
+# started --- the program ended in `__okm_get_tp'. With nothing exported, a
+# system image's weak reference binds within the system's own libraries, and
+# the program's calls are bound when it is linked, as before. A program of this
+# library has no plugins that link against it, which is what exporting is for.
 ldflags = ["-nostdlib", "-lSystem",
-           "-Wl,-e,_okm_start", "-Wl,-dead_strip"]
+           "-Wl,-e,_okm_start", "-Wl,-dead_strip", "-Wl,-no_exported_symbols"]
 
 # The generated headers, per architecture and per data model.
 #

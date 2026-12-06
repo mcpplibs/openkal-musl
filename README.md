@@ -8,7 +8,7 @@ the claim can be checked rather than repeated.
 
 ```toml
 [dependencies]
-openkal-musl = "0.30.5"
+openkal-musl = "0.30.6"
 ```
 
 The package states compatible ranges for the packages beneath it: OpenKal ^0.26,
@@ -653,6 +653,22 @@ second, which is what every C library for that environment does. It is here
 rather than beneath because openkal is deliberately literal about names: it
 passes on the name it was given and does not know that a program is a kind of
 file.
+
+## A program on macOS exports nothing (0.30.6)
+
+A program over this library on macOS is linked with `-no_exported_symbols`. The
+link line's premise is that this object format binds every reference to the
+library that defined it, so the system's `malloc` and this library's coexist; a
+weak definition is the exception, coalesced by the loader across every image that
+exports one. The program's C++ `operator new` (the run-time above this library)
+became the one a system framework called: openkal-macos loads Security.framework
+to ask whether the keychain is locked (`openkal.secret`, 0.24.3), the framework
+sent a message through CoreAnalytics on a dispatch worker, and that thread
+allocated through the program's `operator new` into this library's `malloc`, on a
+thread this library never started --- the program ended in `__okm_get_tp`
+(measured through mcpplibs.os's hosted tests on aarch64-macos). With nothing
+exported, a system image binds within the system's libraries and the program's
+calls are bound when it is linked. CI reads a program built on macOS for it.
 
 ## Every argument and every variable a program was started with (0.30.5)
 
