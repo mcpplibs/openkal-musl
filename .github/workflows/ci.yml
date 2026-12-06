@@ -890,6 +890,21 @@ jobs:
           bash tools/run-probe.sh examples/vectors vectors
           grep -q -- '-- failures: 0 --' examples/vectors/run.log
 
+      # A PROGRAM ON macOS EXPORTS NOTHING (0.30.6): a weak definition of the
+      # program's --- the C++ `operator new' of the run-time above this library ---
+      # was coalesced by the loader into a system framework's calls, which then
+      # ran this library's `malloc' on a thread it never started (mcpplibs/os,
+      # openkal.secret's Security.framework). The link line says
+      # -no_exported_symbols; the program built above is read for it.
+      - name: A program on macOS exports nothing a system image could bind to
+        if: runner.os == 'macOS'
+        working-directory: examples/vectors
+        run: |
+          bin="$(bash ../../tools/one-artifact.sh vectors)"
+          n=$(nm -gU "$bin" | wc -l | tr -d ' ')
+          echo "$bin exports $n names"
+          [ "$n" = 0 ] || { nm -gU "$bin" | head -20; echo "::error::the program exports $n names"; exit 1; }
+
       - name: getpid names this program, kill(pid, 0) finds another, and a thread lowers its claim
         env:
           MCPP_TARGET: ${{ matrix.target }}

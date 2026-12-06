@@ -548,6 +548,11 @@ value meaning "no stream", and zero --- the value that looks like one --- means
 the opposite. It used to be accepted and not performed, which handed a program
 the standard input its caller had just taken away.
 
+**A program on macOS exports nothing (0.30.6).** The link line adds
+`-no_exported_symbols`: the loader coalesces weak definitions across images by
+name, and a framework's `operator new` on its own thread became the program's,
+which reached this library's `malloc` on a thread it never started.
+
 **The arguments and the variables, as many as the program was given (0.30.5).**
 `__libc_start_main` and `ok_main` hand `main` vectors allocated for the counts
 openkal answers (`port/src/okm_start.c`); they were arrays of 256 and 512
