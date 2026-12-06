@@ -8,7 +8,7 @@ the claim can be checked rather than repeated.
 
 ```toml
 [dependencies]
-openkal-musl = "0.30.4"
+openkal-musl = "0.30.5"
 ```
 
 The package states compatible ranges for the packages beneath it: OpenKal ^0.26,
@@ -653,6 +653,21 @@ second, which is what every C library for that environment does. It is here
 rather than beneath because openkal is deliberately literal about names: it
 passes on the name it was given and does not know that a program is a kind of
 file.
+
+## Every argument and every variable a program was started with (0.30.5)
+
+`main` is given every argument the program was started with, and `environ` every
+variable. The two vectors were arrays of 256 and 512 entries filled from openkal's
+`kal_env_arg` and `kal_env_var_at`, and a program started with more was given the
+first 255 arguments and the first 511 variables, and nothing said so --- under
+openkal 0.26, whose start is bounded by the system alone (clause 7.6). It was found
+through mcpplibs.os's tests over openkal-platform 0.31.0 to 0.32.1: a program
+started with 2004 arguments was given 255, while openkal itself answered 2004.
+Each vector is now allocated for its count (`port/src/okm_start.c`), and a program
+the environment gives no memory for what it was started with ends with that reason,
+where a string that could not be copied used to end the vector there.
+`examples/vectors` starts itself through `posix_spawn` with a thousand of each, and
+CI starts its ok image through the runner the same way.
 
 ## Nothing beyond the three streams (0.30.4)
 

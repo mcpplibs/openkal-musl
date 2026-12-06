@@ -879,6 +879,17 @@ jobs:
           bash tools/run-probe.sh examples/grants grants
           grep -q -- '-- failures: 0 --' examples/grants/run.log
 
+      # EVERY ARGUMENT AND EVERY VARIABLE A PROGRAM WAS STARTED WITH (0.30.5):
+      # the vectors were arrays of 256 and 512 entries, and a program started
+      # with more was given the first 255 arguments and 511 variables, silently.
+      # port/src/okm_start.c; a copy started with a thousand of each counts them.
+      - name: A program is given every argument and every variable it was started with
+        env:
+          MCPP_TARGET: ${{ matrix.target }}
+        run: |
+          bash tools/run-probe.sh examples/vectors vectors
+          grep -q -- '-- failures: 0 --' examples/vectors/run.log
+
       - name: getpid names this program, kill(pid, 0) finds another, and a thread lowers its claim
         env:
           MCPP_TARGET: ${{ matrix.target }}
@@ -1415,6 +1426,7 @@ jobs:
             ( cd examples/strings && mcpp build --target "$arch-openkal" )
             ( cd examples/image-names && mcpp build --target "$arch-openkal" )
             ( cd examples/routing-scratch && mcpp build --release --target "$arch-openkal" )
+            ( cd examples/vectors && mcpp build --target "$arch-openkal" )
             ( cd bench && mcpp build --release --target "$arch-openkal" )
             cp examples/image-dlopen/plugin/target/"$arch"-openkal/*/bin/libplug.okso "out/$arch/"
             cp examples/image-dlopen/target/"$arch"-openkal/*/bin/image-dlopen.oke "out/$arch/"
@@ -1423,6 +1435,7 @@ jobs:
             cp examples/strings/target/"$arch"-openkal/*/bin/strings.oke "out/$arch/"
             cp examples/image-names/target/"$arch"-openkal/*/bin/image-names.oke "out/$arch/"
             cp examples/routing-scratch/target/"$arch"-openkal/*/bin/routing-scratch.oke "out/$arch/"
+            cp examples/vectors/target/"$arch"-openkal/*/bin/vectors.oke "out/$arch/"
             cp bench/target/"$arch"-openkal/*/bin/bench.oke "out/$arch/"
             cp bench/src/main.c "out/bench.c"
             cp tests/mtest_protocol.h out/
@@ -1508,6 +1521,14 @@ jobs:
           "$OKRUN" "out/$a/routing-scratch.oke" | tr -d '\r' | tee routing-scratch.log
           grep -q -- '-- failures: 0 --' routing-scratch.log || { echo "::error::routing-scratch"; exit 1; }
           grep -q 'the C library was up before the constructor' early.log || { echo "::error::image-early-constructor"; exit 1; }
+          # EVERY ARGUMENT AND EVERY VARIABLE (0.30.5): the image started through
+          # the runner with a thousand of each is given all of them in `main' and
+          # `environ', where 0.30.4 gave 255 and 511.
+          args=(); vars=()
+          for i in $(seq 0 999); do args+=("a$i"); vars+=("$(printf 'OKM_VECTOR_%04d=v%d' "$i" "$i")"); done
+          counted=$(env "${vars[@]}" "$OKRUN" "out/$a/vectors.oke" count "${args[@]}" | tr -d '\r')
+          echo "the image counted: $counted"
+          test "$counted" = "1000 1000 1000 1000" || { echo "::error::vectors: the image counted $counted"; exit 1; }
 
       # THE PRIMITIVES OF THE IMAGE AGAINST THE SYSTEM'S OWN C LIBRARY, on
       # the system the image runs on (the design's L1: the image at most 1.15
