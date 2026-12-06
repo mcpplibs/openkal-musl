@@ -11,3 +11,11 @@ main = "src/main.c"
 
 [build]
 cxx_runtime = "host-coupled"
+
+# The image form: the platform states everything an image needs but its C
+# library, which is this package, here by path. A C program has no C++
+# run-time, and this package's own feature `image-builtins' is the compiler's
+# run-time.
+[target.'cfg(os = "openkal")'.layers]
+compiler-runtime = false
+"c++-abi"        = false
