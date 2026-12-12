@@ -25,7 +25,7 @@
 #include "okm.h"
 #include "okm_opt.h"
 #include <openkal/random.h>
-/* For pipe and pipe2, which are kal_process_channel. Included here rather than
+/* For pipe and pipe2, which are kal_process_pipe. Included here rather than
  * through okm.h because this is the only source that reaches for it. */
 #include <openkal/process.h>
 #include <openkal/terminal.h>
@@ -37,15 +37,14 @@
  * would therefore make every program above it fail to link, whether or not it
  * ever asked for a pipe:
  *
- *     ld.lld: error: undefined symbol: kal_process_channel
+ *     ld.lld: error: undefined symbol: kal_process_pipe
  *     >>> referenced by okm_syscall.c:407
  *
  * Measured on openkal-opensbi through openkal-llvm-runtime's bare-metal row,
  * which is the row that has nothing to fall back on. The same rule is already
  * applied to `kal_random_fill' below, and it is the second time this port has
  * had to learn it. */
-extern __typeof(kal_process_channel) kal_process_channel __attribute__((__weak__));
-extern __typeof(kal_process_channel_close) kal_process_channel_close __attribute__((__weak__));
+extern __typeof(kal_process_pipe) kal_process_pipe __attribute__((__weak__));
 /* Weak, for the reason given at SYS_getrandom below: the interface is
  * optional, and an implementation that does not provide it is absent as a
  * definition rather than present and refusing. */
@@ -73,7 +72,6 @@ extern __typeof(kal_timeout_wait_process) kal_timeout_wait_process __attribute__
  * CLOCK_PROCESS_CPUTIME_ID; weak by the same rule. */
 extern __typeof(kal_process_self)  kal_process_self  __attribute__((__weak__));
 extern __typeof(kal_process_info)  kal_process_info  __attribute__((__weak__));
-extern __typeof(kal_process_close) kal_process_close __attribute__((__weak__));
 /* Another program by its identifier (openkal 0.17), for `kill(pid, 0)',
  * `getsid' and `getpgid' of a program this one did not start. */
 extern __typeof(kal_process_open_id) kal_process_open_id __attribute__((__weak__));
@@ -84,12 +82,12 @@ extern __typeof(kal_task_set_priority) kal_task_set_priority __attribute__((__we
 /* This program's processor time in nanoseconds, or -1 where the interface
  * cannot say. */
 static long long okm_self_cpu_ns(void) {
-	if (!kal_process_self || !kal_process_info || !kal_process_close) return -1;
+	if (!kal_process_self || !kal_process_info) return -1;
 	struct kal_process me;
 	if (kal_process_self(&me) != kal_ok) return -1;
 	struct kal_program_info info = { .self_size = sizeof info };
 	const int rc = kal_process_info(me, KAL_PINFO_CPU, &info);
-	kal_process_close(me);
+	kal_close((struct kal_handle){KAL_KIND_PROCESS, (me).h});
 	if (rc != kal_ok || !(info.present & KAL_PINFO_CPU)) return -1;
 	return (long long)info.cpu_ns;
 }
@@ -141,7 +139,7 @@ static syscall_arg_t stream_of(int fd, kal_uintptr* out)
 	if (d->kind == OKM_STREAM || d->kind == OKM_CHANNEL || d->kind == OKM_FILE) {
 		*out = d->stream; return 0;
 	}
-	/* A CONNECTION IS A STREAM AND `openkal.net' ADDS NO TRANSFER OF ITS OWN.
+	/* A CONNECTION IS A STREAM AND `openkal.conn' ADDS NO TRANSFER OF ITS OWN.
 	 * The interface says so: `kal_stream_read' and `kal_stream_write' are the
 	 * operations that move a connection's bytes. A socket that is not connected
 	 * has no stream, and `d->stream' is zero there. */
@@ -1081,14 +1079,14 @@ static int okm_self_pid(void)
 	int pid = __atomic_load_n(&g_self_pid, __ATOMIC_RELAXED);
 	if (pid) return pid;
 	pid = g_told_pid;
-	if (kal_process_self && kal_process_info && kal_process_close) {
+	if (kal_process_self && kal_process_info) {
 		struct kal_process me;
 		if (kal_process_self(&me) == kal_ok) {
 			struct kal_program_info info = { .self_size = sizeof info };
 			if (kal_process_info(me, KAL_PINFO_ID, &info) == kal_ok && (info.present & KAL_PINFO_ID)
 			    && info.id > 0 && info.id <= INT_MAX)
 				pid = (int)info.id;
-			kal_process_close(me);
+			kal_close((struct kal_handle){KAL_KIND_PROCESS, (me).h});
 		}
 	}
 	__atomic_store_n(&g_self_pid, pid, __ATOMIC_RELAXED);
@@ -1099,14 +1097,14 @@ static int okm_self_pid(void)
  * 1 running, 0 ended or unknown, -1 where the environment cannot say. */
 static int okm_other_runs(int pid)
 {
-	if (pid <= 0 || !kal_process_open_id || !kal_process_info || !kal_process_close) return -1;
+	if (pid <= 0 || !kal_process_open_id || !kal_process_info) return -1;
 	struct kal_process other;
 	const int e = kal_process_open_id((kal_u64)pid, &other);
 	if (e == kal_err_not_found) return 0;
 	if (e != kal_ok) return -1;
 	struct kal_program_info info = { .self_size = sizeof info };
 	const int r = kal_process_info(other, KAL_PINFO_ENDED, &info);
-	kal_process_close(other);
+	kal_close((struct kal_handle){KAL_KIND_PROCESS, (other).h});
 	if (r != kal_ok || !(info.present & KAL_PINFO_ENDED)) return 1;
 	return info.ended ? 0 : 1;
 }
@@ -1383,13 +1381,13 @@ static syscall_arg_t do_getrusage(int who, void* ru)
 	if (who != RUSAGE_SELF) return -EINVAL;
 	kal_u64 cpu = 0, peak = 0;
 	struct kal_process me;
-	if (kal_process_self && kal_process_info && kal_process_close && kal_process_self(&me) == kal_ok) {
+	if (kal_process_self && kal_process_info && kal_process_self(&me) == kal_ok) {
 		struct kal_program_info info = { .self_size = sizeof info };
 		if (kal_process_info(me, KAL_PINFO_CPU | KAL_PINFO_MEMORY, &info) == kal_ok) {
 			if (info.present & KAL_PINFO_CPU)    cpu  = info.cpu_ns;
 			if (info.present & KAL_PINFO_MEMORY) peak = info.memory_peak_bytes;
 		}
-		kal_process_close(me);
+		kal_close((struct kal_handle){KAL_KIND_PROCESS, (me).h});
 	}
 	usage_of(cpu, peak, ru);
 	return 0;
@@ -2138,7 +2136,7 @@ syscall_arg_t __okm_syscall(syscall_arg_t n, syscall_arg_t a1, syscall_arg_t a2,
 	 * The offsets are optional and, when given, are updated rather than the
 	 * descriptors' own positions. Both forms occur: std::filesystem passes
 	 * offsets, and a caller copying sequentially passes none. */
-	/* pipe and pipe2, upon kal_process_channel.
+	/* pipe and pipe2, upon kal_process_pipe.
 	 *
 	 * THIS BECAME POSSIBLE IN openkal 0.8 AND WAS NOT BEFORE. A pipe is a
 	 * pair of streams of which one end is meant to cross a spawn, which is
@@ -2188,17 +2186,17 @@ syscall_arg_t __okm_syscall(syscall_arg_t n, syscall_arg_t a1, syscall_arg_t a2,
 		 * and this is where a program learns that a pipe is not available
 		 * here. ENOSYS is the same answer the default branch gives for
 		 * everything else openkal does not have. */
-		if (!kal_process_channel) return -ENOSYS;
+		if (!kal_process_pipe) return -ENOSYS;
 
 		struct kal_stream mine, theirs;
-		const int e = kal_process_channel(&mine, &theirs);
+		const int e = kal_process_pipe(&mine, &theirs);
 		if (e != kal_ok) return -okm_errno(e);
 
 		okm_lock();
 		const int rfd = okm_fd_alloc(0);
 		if (rfd < 0) { okm_unlock();
-		               kal_process_channel_close(mine);
-		               kal_process_channel_close(theirs);
+		               kal_close((struct kal_handle){KAL_KIND_STREAM_OWNED, (mine).h});
+		               kal_close((struct kal_handle){KAL_KIND_STREAM_OWNED, (theirs).h});
 		               return rfd; }
 		struct kal_file nof = { 0 };
 		struct kal_dir  nod = { 0 };
@@ -2206,7 +2204,7 @@ syscall_arg_t __okm_syscall(syscall_arg_t n, syscall_arg_t a1, syscall_arg_t a2,
 
 		const int wfd = okm_fd_alloc(0);
 		if (wfd < 0) { okm_unlock();
-		               kal_process_channel_close(theirs);
+		               kal_close((struct kal_handle){KAL_KIND_STREAM_OWNED, (theirs).h});
 		               return wfd; }
 		okm_fd_bind(wfd, OKM_CHANNEL, theirs.h, nof, nod, O_WRONLY | (flags & O_NONBLOCK));
 
@@ -3082,7 +3080,7 @@ syscall_arg_t __okm_syscall(syscall_arg_t n, syscall_arg_t a1, syscall_arg_t a2,
 
 	/* --- the network -------------------------------------------------------- */
 	/* Every one of these is okm_net.c's, which holds the whole of the deferral
-	 * that BSD's `socket' and openkal's `kal_net_connect' differ by. */
+	 * that BSD's `socket' and openkal's `kal_conn_open' differ by. */
 	case SYS_socket:  return okm_sock_open((int)a1, (int)a2, (int)a3);
 	case SYS_bind:    return okm_sock_bind((int)a1, (const void*)a2, (unsigned)a3);
 	case SYS_listen:  return okm_sock_listen((int)a1, (int)a2);

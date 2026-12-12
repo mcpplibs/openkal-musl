@@ -57,11 +57,9 @@ extern __typeof(kal_region_commit)   kal_region_commit   __attribute__((__weak__
 extern __typeof(kal_region_decommit) kal_region_decommit __attribute__((__weak__));
 extern __typeof(kal_region_discard)  kal_region_discard  __attribute__((__weak__));
 extern __typeof(kal_region_release)  kal_region_release  __attribute__((__weak__));
-extern __typeof(kal_region_props)    kal_region_props    __attribute__((__weak__));
 extern __typeof(kal_random_fill)     kal_random_fill     __attribute__((__weak__));
 extern __typeof(kal_process_self)    kal_process_self    __attribute__((__weak__));
 extern __typeof(kal_process_info)    kal_process_info    __attribute__((__weak__));
-extern __typeof(kal_process_close)   kal_process_close   __attribute__((__weak__));
 
 static int g_regions;      /* the implementation provides `openkal.region' */
 static size_t g_grain;     /* the granularity every request is a multiple of */
@@ -69,7 +67,7 @@ static size_t g_grain;     /* the granularity every request is a multiple of */
 static int regions(void)
 {
 	return kal_region_reserve && kal_region_commit && kal_region_decommit
-	    && kal_region_discard && kal_region_release && kal_region_props;
+	    && kal_region_discard && kal_region_release;
 }
 
 void _mi_prim_mem_init(mi_os_mem_config_t* config)
@@ -116,7 +114,7 @@ void _mi_prim_mem_init(mi_os_mem_config_t* config)
 	config->large_page_size = 0;
 	config->has_partial_free = false;
 	config->has_virtual_reserve = g_regions != 0;
-	config->has_overcommit = g_regions && (kal_region_props() & KAL_REGION_PROP_OVERCOMMIT) != 0;
+	config->has_overcommit = g_regions && (kal_props(KAL_IFACE_REGION) & KAL_REGION_PROP_OVERCOMMIT) != 0;
 	config->has_transparent_huge_pages = false;
 }
 
@@ -293,7 +291,7 @@ mi_msecs_t _mi_prim_clock_now(void)
  * time. */
 void _mi_prim_process_info(mi_process_info_t* pinfo)
 {
-	if (sealing() || !kal_process_self || !kal_process_info || !kal_process_close) return;
+	if (sealing() || !kal_process_self || !kal_process_info) return;
 	struct kal_process me;
 	if (kal_process_self(&me) != kal_ok) return;
 	struct kal_program_info info = { .self_size = sizeof info };
@@ -304,7 +302,7 @@ void _mi_prim_process_info(mi_process_info_t* pinfo)
 			pinfo->peak_rss    = (size_t)info.memory_peak_bytes;
 		}
 	}
-	kal_process_close(me);
+	kal_close((struct kal_handle){KAL_KIND_PROCESS, (me).h});
 }
 
 void _mi_prim_out_stderr(const char* msg)

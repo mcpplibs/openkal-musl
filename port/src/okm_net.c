@@ -1,4 +1,4 @@
-/* Sockets, expressed over openkal.net and openkal.datagram.
+/* Sockets, expressed over openkal.conn and openkal.datagram.
  *
  * These two interfaces arrived in openkal 0.8 and nothing above them used them
  * until now: a program built on this library reached `socket' and was told
@@ -10,8 +10,8 @@
  *
  * BSD makes a socket first and decides what it is afterwards: `socket' yields
  * an object, and `connect' or `bind'+`listen' then gives it a role. openkal
- * does not have the intermediate object at all --- `kal_net_connect' produces a
- * connection, `kal_net_listen' produces a listener, and there is no operation
+ * does not have the intermediate object at all --- `kal_conn_open' produces a
+ * connection, `kal_conn_listen' produces a listener, and there is no operation
  * that produces neither.
  *
  * That is not a deficiency to work around. An unbound socket is a thing whose
@@ -32,12 +32,12 @@
  * openkal-opensbi and openkal-uefi all decline these two today. A strong
  * reference from here would turn "this backend has no network" into "no program
  * above this library links", which is precisely the fault the same rule was
- * added for `kal_process_channel' and `kal_random_fill' to avoid --- twice
+ * added for `kal_process_pipe' and `kal_random_fill' to avoid --- twice
  * already, in this same port.
  *
  * ONE TEST PER INTERFACE AND NOT ONE PER OPERATION. Clause 3 requires an
  * implementation to provide an interface in whole or not at all, so whether
- * `kal_net_connect' is present answers for all eleven names. Every name is
+ * `kal_conn_open' is present answers for all of them. Every name is
  * still DECLARED weak --- that is what keeps the link from requiring it --- and
  * exactly one is TESTED.
  */
@@ -45,7 +45,7 @@
 #include "okm.h"
 #include "okm_opt.h"
 
-#include <openkal/net.h>
+#include <openkal/conn.h>
 #include <openkal/datagram.h>
 #include <openkal/timeout.h>
 
@@ -65,27 +65,33 @@
 
 /* --- the interfaces beneath, all weak -------------------------------------- */
 
-extern __typeof(kal_net_connect)         kal_net_connect         __attribute__((__weak__));
-extern __typeof(kal_net_listen)          kal_net_listen          __attribute__((__weak__));
-extern __typeof(kal_net_accept)          kal_net_accept          __attribute__((__weak__));
-extern __typeof(kal_net_stream)          kal_net_stream          __attribute__((__weak__));
-extern __typeof(kal_net_peer)            kal_net_peer            __attribute__((__weak__));
-extern __typeof(kal_net_local)           kal_net_local           __attribute__((__weak__));
-extern __typeof(kal_net_listener_local)  kal_net_listener_local  __attribute__((__weak__));
-extern __typeof(kal_net_shutdown)        kal_net_shutdown        __attribute__((__weak__));
-extern __typeof(kal_net_close)           kal_net_close           __attribute__((__weak__));
-extern __typeof(kal_net_close_listener)  kal_net_close_listener  __attribute__((__weak__));
+extern __typeof(kal_conn_open)           kal_conn_open           __attribute__((__weak__));
+extern __typeof(kal_conn_listen)         kal_conn_listen         __attribute__((__weak__));
+extern __typeof(kal_conn_accept)         kal_conn_accept         __attribute__((__weak__));
+extern __typeof(kal_conn_shutdown)       kal_conn_shutdown       __attribute__((__weak__));
+extern __typeof(kal_conn_endpoint)       kal_conn_endpoint       __attribute__((__weak__));
 
 extern __typeof(kal_datagram_open)      kal_datagram_open      __attribute__((__weak__));
 extern __typeof(kal_datagram_local)     kal_datagram_local     __attribute__((__weak__));
 extern __typeof(kal_datagram_send_to)   kal_datagram_send_to   __attribute__((__weak__));
 extern __typeof(kal_datagram_recv_from) kal_datagram_recv_from __attribute__((__weak__));
-extern __typeof(kal_datagram_close)     kal_datagram_close     __attribute__((__weak__));
 
 extern __typeof(kal_timeout_accept)    kal_timeout_accept    __attribute__((__weak__));
 extern __typeof(kal_timeout_recv_from) kal_timeout_recv_from __attribute__((__weak__));
 
-#define OKM_HAVE_NET   (kal_net_connect   != 0)
+#define OKM_HAVE_NET   (kal_conn_open     != 0)
+
+/* A stream connection at an endpoint (openkal 0.27, `openkal.conn' in its stream shape). */
+static int net_listen(const struct kal_endpoint* ep, struct kal_listener* out)
+{
+	const struct kal_place at = { sizeof at, { 0 }, 0, 0, ep };
+	return kal_conn_listen(0, &at, out);
+}
+static int net_connect(const struct kal_endpoint* ep, struct kal_conn* out)
+{
+	const struct kal_place at = { sizeof at, { 0 }, 0, 0, ep };
+	return kal_conn_open(0, &at, out);
+}
 #define OKM_HAVE_DGRAM (kal_datagram_open != 0)
 
 /* --- the table -------------------------------------------------------------- */
@@ -93,8 +99,8 @@ extern __typeof(kal_timeout_recv_from) kal_timeout_recv_from __attribute__((__we
 enum {
 	OKM_SOCK_FREE = 0,
 	OKM_SOCK_NEW,      /* made; no openkal object yet                          */
-	OKM_SOCK_LISTEN,   /* kal_net_listen has been performed                    */
-	OKM_SOCK_CONN,     /* kal_net_connect, or a connection kal_net_accept gave */
+	OKM_SOCK_LISTEN,   /* kal_conn_listen has been performed                   */
+	OKM_SOCK_CONN,     /* kal_conn_open, or a connection kal_conn_accept gave  */
 	OKM_SOCK_DGRAM,    /* kal_datagram_open has been performed                 */
 };
 
@@ -112,14 +118,14 @@ struct okm_sock {
 	int have_local;                 /* `bind' recorded an endpoint            */
 	int have_peer;                  /* `connect' recorded one, for a datagram */
 	struct kal_endpoint local, peer;
-	struct kal_net_conn     conn;
-	struct kal_net_listener lis;
+	struct kal_conn     conn;
+	struct kal_listener lis;
 	struct kal_datagram     dg;
 	kal_u64 rcv_bound, snd_bound;   /* SO_RCVTIMEO / SO_SNDTIMEO, nanoseconds */
 
 	/* What a readiness enquiry took and has not yet delivered. */
 	int pend_conn;
-	struct kal_net_conn pend;
+	struct kal_conn pend;
 	int pend_msg;
 	unsigned long pend_len;
 	struct kal_endpoint pend_from;
@@ -154,14 +160,14 @@ void okm_sock_release(int slot)
 	if (slot < 0 || slot >= OKM_MAX_SOCK) return;
 	struct okm_sock* s = &g_sock[slot];
 	switch (s->state) {
-	case OKM_SOCK_CONN:   if (kal_net_close)          kal_net_close(s->conn);        break;
-	case OKM_SOCK_LISTEN: if (kal_net_close_listener) kal_net_close_listener(s->lis); break;
-	case OKM_SOCK_DGRAM:  if (kal_datagram_close)     kal_datagram_close(s->dg);      break;
+	case OKM_SOCK_CONN:   kal_close((struct kal_handle){KAL_KIND_CONN, (s->conn).h});        break;
+	case OKM_SOCK_LISTEN: kal_close((struct kal_handle){KAL_KIND_LISTENER, (s->lis).h}); break;
+	case OKM_SOCK_DGRAM:  kal_close((struct kal_handle){KAL_KIND_DATAGRAM, (s->dg).h});      break;
 	default: break;
 	}
 	/* A connection accepted to answer a readiness enquiry and never taken is
 	 * still a connection, and closing the listener does not close it. */
-	if (s->pend_conn && kal_net_close) kal_net_close(s->pend);
+	if (s->pend_conn) kal_close((struct kal_handle){KAL_KIND_CONN, (s->pend).h});
 	s->state = OKM_SOCK_FREE;
 	s->pend_conn = 0; s->pend_msg = 0;
 	/* THE BUFFER IS KEPT AND THE SLOT IS NOT. Freeing it here would return
@@ -354,23 +360,23 @@ int okm_sock_listen(int fd, int backlog)
 		ep.port = 0;
 	}
 
-	const int e = kal_net_listen(&ep, &s->lis);
+	const int e = net_listen(&ep, &s->lis);
 	if (e != kal_ok) return -okm_errno(e);
 	s->state = OKM_SOCK_LISTEN;
 	return 0;
 }
 
 /* Places a connection into a descriptor of its own. The lock is held. */
-static int adopt(struct kal_net_conn c, int flags)
+static int adopt(struct kal_conn c, int flags)
 {
 	const int fd = okm_fd_alloc(0);
-	if (fd < 0) { kal_net_close(c); return fd; }
+	if (fd < 0) { kal_close((struct kal_handle){KAL_KIND_CONN, (c).h}); return fd; }
 	const int slot = slot_alloc();
-	if (slot < 0) { kal_net_close(c); return -ENFILE; }
+	if (slot < 0) { kal_close((struct kal_handle){KAL_KIND_CONN, (c).h}); return -ENFILE; }
 
 	struct kal_file nof = { 0 };
 	struct kal_dir  nod = { 0 };
-	okm_fd_bind(fd, OKM_SOCKET, kal_net_stream(c).h, nof, nod, O_RDWR | flags);
+	okm_fd_bind(fd, OKM_SOCKET, kal_stream_of((struct kal_handle){KAL_KIND_CONN, (c).h}).h, nof, nod, O_RDWR | flags);
 	struct okm_desc* nd = okm_desc_of(fd);
 	nd->sock = slot;
 	g_sock[slot].state = OKM_SOCK_CONN;
@@ -388,7 +394,7 @@ int okm_sock_accept(int fd, void* addr, unsigned* len, int flags)
 	if (flags & ~(SOCK_CLOEXEC | SOCK_NONBLOCK)) return -EINVAL;
 	if ((flags & SOCK_NONBLOCK) && !okm_can_bound()) return -ENOSYS;
 
-	struct kal_net_conn c;
+	struct kal_conn c;
 	if (s->pend_conn) {
 		/* A readiness enquiry already accepted one. Delivering it here is what
 		 * makes that enquiry's answer true rather than momentary. */
@@ -400,7 +406,7 @@ int okm_sock_accept(int fd, void* addr, unsigned* len, int flags)
 		if (e == kal_err_again) return -EAGAIN;
 		if (e != kal_ok) return -okm_errno(e);
 	} else {
-		const int e = kal_net_accept(s->lis, &c);
+		const int e = kal_conn_accept(s->lis, &c);
 		if (e != kal_ok) return -okm_errno(e);
 	}
 
@@ -416,7 +422,7 @@ int okm_sock_accept(int fd, void* addr, unsigned* len, int flags)
 
 	if (addr && len) {
 		struct kal_endpoint peer;
-		if (kal_net_peer(c, &peer) == kal_ok) from_endpoint(&peer, addr, len);
+		if (kal_conn_endpoint((struct kal_handle){KAL_KIND_CONN, (c).h}, KAL_CONN_PEER, &peer) == kal_ok) from_endpoint(&peer, addr, len);
 		else *len = 0;
 	}
 	return nfd;
@@ -454,7 +460,7 @@ int okm_sock_connect(int fd, const void* addr, unsigned len)
 	/* THE CONNECTION IS ESTABLISHED BEFORE THIS RETURNS, EVEN ON A
 	 * NON-BLOCKING DESCRIPTOR, and a caller cannot be told otherwise honestly.
 	 *
-	 * `kal_net_connect' completes or fails; openkal has no form that begins a
+	 * `kal_conn_open' completes or fails; openkal has no form that begins a
 	 * connection and reports its outcome later, and clause 6.3 records
 	 * readiness notification among the mechanisms considered and not adopted.
 	 * A port that returned EINPROGRESS here would be promising a completion
@@ -464,12 +470,12 @@ int okm_sock_connect(int fd, const void* addr, unsigned len)
 	 * So the call blocks and reports the truth. What a non-blocking caller
 	 * loses is the overlap, not the outcome; what it would have lost the other
 	 * way is the outcome itself. Recorded in musl/PATCHES.md. */
-	const int e = kal_net_connect(&ep, &s->conn);
+	const int e = net_connect(&ep, &s->conn);
 	if (e != kal_ok) return -okm_errno(e);
 	s->state = OKM_SOCK_CONN;
 	s->peer = ep;
 	s->have_peer = 1;
-	d->stream = kal_net_stream(s->conn).h;
+	d->stream = kal_stream_of((struct kal_handle){KAL_KIND_CONN, (s->conn).h}).h;
 	return 0;
 }
 
@@ -484,13 +490,13 @@ int okm_sock_name(int fd, void* addr, unsigned* len, int peer)
 	int e = kal_err_not_supported;
 
 	if (peer) {
-		if (s->state == OKM_SOCK_CONN)       e = kal_net_peer(s->conn, &ep);
+		if (s->state == OKM_SOCK_CONN)       e = kal_conn_endpoint((struct kal_handle){KAL_KIND_CONN, (s->conn).h}, KAL_CONN_PEER, &ep);
 		else if (s->have_peer)             { ep = s->peer; e = kal_ok; }
 		else                                 return -ENOTCONN;
 	} else {
 		switch (s->state) {
-		case OKM_SOCK_CONN:   e = kal_net_local(s->conn, &ep); break;
-		case OKM_SOCK_LISTEN: e = kal_net_listener_local(s->lis, &ep); break;
+		case OKM_SOCK_CONN:   e = kal_conn_endpoint((struct kal_handle){KAL_KIND_CONN, (s->conn).h}, KAL_CONN_LOCAL, &ep); break;
+		case OKM_SOCK_LISTEN: e = kal_conn_endpoint((struct kal_handle){KAL_KIND_LISTENER, (s->lis).h}, KAL_CONN_LOCAL, &ep); break;
 		case OKM_SOCK_DGRAM:  e = kal_datagram_local(s->dg, &ep); break;
 		default:
 			/* Nothing has been opened, so there is nothing the environment has
@@ -523,7 +529,7 @@ int okm_sock_shutdown(int fd, int how)
 	case SHUT_RDWR: dir = KAL_SHUT_BOTH;  break;
 	default: return -EINVAL;
 	}
-	const int e = kal_net_shutdown(s->conn, dir);
+	const int e = kal_conn_shutdown(s->conn, dir);
 	return e == kal_ok ? 0 : -okm_errno(e);
 }
 
@@ -676,7 +682,7 @@ int okm_sock_setopt(int fd, int level, int opt, const void* val, unsigned len)
 	switch (opt) {
 	case SO_REUSEADDR:
 		/* ACCEPTED BECAUSE IT IS ALREADY IN EFFECT, not because it is
-		 * harmless. openkal's `kal_net_listen' sets this on the listener it
+		 * harmless. openkal's `kal_conn_listen' sets this on the listener it
 		 * makes --- openkal-linux/src/net.cpp says so and gives the reason: a
 		 * program restarted within the kernel's lingering interval is the
 		 * ordinary case. A caller asking for it is asking for what it has. */
@@ -753,7 +759,7 @@ int okm_sock_wait_in(struct okm_desc* d, kal_u64 ns)
 	if (s->state == OKM_SOCK_LISTEN) {
 		if (s->pend_conn) return 1;
 		if (!kal_timeout_accept) return -ENOSYS;
-		struct kal_net_conn c;
+		struct kal_conn c;
 		const int e = kal_timeout_accept(s->lis, ns, &c);
 		if (e == kal_err_again) return 0;
 		if (e != kal_ok) return -okm_errno(e);

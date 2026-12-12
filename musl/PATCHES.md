@@ -481,7 +481,7 @@ by `fork` can start a thread (#55).
 ## Four more, added with the socket, datagram and readiness routes
 
 **`connect` completes before it returns, even upon a non-blocking descriptor.**
-`kal_net_connect` completes or fails; openkal has no form that begins a
+`kal_conn_open` completes or fails; openkal has no form that begins a
 connection and reports its outcome later, and clause 6.3 records readiness
 notification among the mechanisms considered and not adopted. A port that
 returned `EINPROGRESS` would be promising a completion nothing can report: a

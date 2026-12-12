@@ -100,6 +100,25 @@ initialisers run inside it, on the facilities it was built against.
 The decision belongs to the program because the build tool reads it from the
 program. A dependency that declared it would be declaring it for itself.
 
+
+## What 0.31.0 changes (openkal 0.27)
+
+openkal 0.27 converges the surface (its `docs/model.md` is the model, `docs/migration/0.27.md` the
+names), and this library follows it; what a program sees of the C library does not change.
+
+- **Releases, streams and properties are the core's.** A file, a directory, a process and a pipe's end
+  are released with `kal_close`, a file's stream is `kal_stream_of`, and every capability word is
+  `kal_props(KAL_IFACE_*)` --- operations every implementation has, so `port/src/okm_opt.h` no longer
+  imports them weakly or keeps a stand-in for an absent interface's release.
+- **Sockets are `openkal.conn`** in its stream shape (`port/src/okm_net.c`): `connect` and `listen` reach
+  an endpoint through a `struct kal_place`, `getpeername` and `getsockname` are `kal_conn_endpoint`.
+  Still imported weakly: a backend without the interface makes `socket` answer `EAFNOSUPPORT`.
+- **`pipe` is `kal_process_pipe`**, its ends released as owned streams.
+- The implementations beneath are each the first written against 0.27: openkal-linux 0.28, -macos 0.25,
+  -windows 0.24, -freebsd 0.3, -opensbi 0.11.
+
+The sections below use the names of the openkal each version was written against.
+
 ## The C environment this package presents
 
 A C library is the one layer that knows what a program built above it will

@@ -40,6 +40,28 @@
 
 #include "okm.h"
 
+/* THE RELEASE, THE STREAM OF A RESOURCE AND AN INTERFACE'S PROPERTIES ARE THE CORE'S (openkal 0.27):
+ * `kal_close', `kal_stream_of' and `kal_props' are present in every implementation, so these are the
+ * same in every configuration --- an interface that is absent has nothing to release and no
+ * properties, which the operations answer themselves. */
+static inline void okm_fs_close_dir(struct kal_dir d)
+{
+	kal_close((struct kal_handle){ KAL_KIND_DIR, d.h });
+}
+static inline void okm_fs_close_file(struct kal_file f)
+{
+	kal_close((struct kal_handle){ KAL_KIND_FILE, f.h });
+}
+static inline struct kal_stream okm_fs_stream(struct kal_file f)
+{
+	return kal_stream_of((struct kal_handle){ KAL_KIND_FILE, f.h });
+}
+static inline void okm_process_close(struct kal_process p)
+{
+	kal_close((struct kal_handle){ KAL_KIND_PROCESS, p.h });
+}
+static inline kal_uintptr okm_process_props(void) { return kal_props(KAL_IFACE_PROCESS); }
+
 #if OKM_HAS_FS == 1
 
 #define okm_fs_preopen_count kal_fs_preopen_count
@@ -48,9 +70,6 @@
 #define okm_fs_open          kal_fs_open
 #define okm_fs_props         kal_fs_props
 #define okm_fs_max_name      kal_fs_max_name
-#define okm_fs_close_dir     kal_fs_close_dir
-#define okm_fs_close_file    kal_fs_close_file
-#define okm_fs_stream        kal_fs_stream
 #define okm_fs_seek          kal_fs_seek
 #define okm_fs_truncate      kal_fs_truncate
 #define okm_fs_info          kal_fs_info
@@ -143,18 +162,6 @@ static inline int okm_fs_open_dir(struct kal_dir, const char*, kal_uintptr,
                                   struct kal_dir*) { return kal_err_not_supported; }
 static inline int okm_fs_open(struct kal_dir, const char*, kal_uintptr, kal_uintptr,
                               struct kal_file*) { return kal_err_not_supported; }
-/* Releasing a handle that cannot have been obtained. There is nothing to
- * release and nothing to report --- the openkal operations are void too. */
-static inline void okm_fs_close_dir(struct kal_dir) {}
-static inline void okm_fs_close_file(struct kal_file) {}
-/* Zero, which is not a valid stream, and it is only ever reached with a file
- * handle no operation above can have produced. A caller that reaches here has
- * already ignored a failure, and zero is what it then passes to
- * `kal_stream_write', which refuses it. */
-static inline struct kal_stream okm_fs_stream(struct kal_file) {
-	struct kal_stream s = { 0 };
-	return s;
-}
 static inline int okm_fs_seek(struct kal_file, kal_i64, int,
                               kal_u64*) { return kal_err_not_supported; }
 static inline int okm_fs_truncate(struct kal_file, kal_u64) { return kal_err_not_supported; }
@@ -213,8 +220,6 @@ static inline kal_intptr okm_fs_write_at(struct kal_file, const void*, kal_uintp
  * configurations that need it. */
 #if OKM_HAS_FS == 2
 extern __typeof(kal_fs_capacity) kal_fs_capacity __attribute__((__weak__));
-extern __typeof(kal_fs_close_dir) kal_fs_close_dir __attribute__((__weak__));
-extern __typeof(kal_fs_close_file) kal_fs_close_file __attribute__((__weak__));
 extern __typeof(kal_fs_file_info) kal_fs_file_info __attribute__((__weak__));
 extern __typeof(kal_fs_hard_link) kal_fs_hard_link __attribute__((__weak__));
 extern __typeof(kal_fs_info) kal_fs_info __attribute__((__weak__));
@@ -229,7 +234,6 @@ extern __typeof(kal_fs_open) kal_fs_open __attribute__((__weak__));
 extern __typeof(kal_fs_open_dir) kal_fs_open_dir __attribute__((__weak__));
 extern __typeof(kal_fs_preopen) kal_fs_preopen __attribute__((__weak__));
 extern __typeof(kal_fs_preopen_count) kal_fs_preopen_count __attribute__((__weak__));
-extern __typeof(kal_fs_props) kal_fs_props __attribute__((__weak__));
 extern __typeof(kal_fs_read_at) kal_fs_read_at __attribute__((__weak__));
 extern __typeof(kal_fs_remove) kal_fs_remove __attribute__((__weak__));
 extern __typeof(kal_fs_rename) kal_fs_rename __attribute__((__weak__));
@@ -238,13 +242,10 @@ extern __typeof(kal_fs_seek) kal_fs_seek __attribute__((__weak__));
 extern __typeof(kal_fs_set_executable_at) kal_fs_set_executable_at __attribute__((__weak__));
 extern __typeof(kal_fs_set_modified) kal_fs_set_modified __attribute__((__weak__));
 extern __typeof(kal_fs_set_modified_at) kal_fs_set_modified_at __attribute__((__weak__));
-extern __typeof(kal_fs_stream) kal_fs_stream __attribute__((__weak__));
 extern __typeof(kal_fs_truncate) kal_fs_truncate __attribute__((__weak__));
 extern __typeof(kal_fs_unlock) kal_fs_unlock __attribute__((__weak__));
 extern __typeof(kal_fs_write_at) kal_fs_write_at __attribute__((__weak__));
 #define okm_fs_capacity(...) (kal_fs_capacity ? kal_fs_capacity : okm_fs_capacity)(__VA_ARGS__)
-#define okm_fs_close_dir(...) (kal_fs_close_dir ? kal_fs_close_dir : okm_fs_close_dir)(__VA_ARGS__)
-#define okm_fs_close_file(...) (kal_fs_close_file ? kal_fs_close_file : okm_fs_close_file)(__VA_ARGS__)
 #define okm_fs_file_info(...) (kal_fs_file_info ? kal_fs_file_info : okm_fs_file_info)(__VA_ARGS__)
 #define okm_fs_hard_link(...) (kal_fs_hard_link ? kal_fs_hard_link : okm_fs_hard_link)(__VA_ARGS__)
 #define okm_fs_info(...) (kal_fs_info ? kal_fs_info : okm_fs_info)(__VA_ARGS__)
@@ -268,7 +269,6 @@ extern __typeof(kal_fs_write_at) kal_fs_write_at __attribute__((__weak__));
 #define okm_fs_set_executable_at(...) (kal_fs_set_executable_at ? kal_fs_set_executable_at : okm_fs_set_executable_at)(__VA_ARGS__)
 #define okm_fs_set_modified(...) (kal_fs_set_modified ? kal_fs_set_modified : okm_fs_set_modified)(__VA_ARGS__)
 #define okm_fs_set_modified_at(...) (kal_fs_set_modified_at ? kal_fs_set_modified_at : okm_fs_set_modified_at)(__VA_ARGS__)
-#define okm_fs_stream(...) (kal_fs_stream ? kal_fs_stream : okm_fs_stream)(__VA_ARGS__)
 #define okm_fs_truncate(...) (kal_fs_truncate ? kal_fs_truncate : okm_fs_truncate)(__VA_ARGS__)
 #define okm_fs_unlock(...) (kal_fs_unlock ? kal_fs_unlock : okm_fs_unlock)(__VA_ARGS__)
 #define okm_fs_write_at(...) (kal_fs_write_at ? kal_fs_write_at : okm_fs_write_at)(__VA_ARGS__)
@@ -283,33 +283,9 @@ extern __typeof(kal_fs_write_at) kal_fs_write_at __attribute__((__weak__));
 #define okm_process_job_terminate kal_process_job_terminate
 #define okm_process_wait      kal_process_wait
 #define okm_process_terminate kal_process_terminate
-#define okm_process_close     kal_process_close
-
-/* THIS WAS THE ONE WEAK REFERENCE THAT NEEDED A DIFFERENT SPELLING, AND
- * openkal 0.9 REMOVED THE REASON.
- *
- * `kal_process_props' was an OBJECT. Every other weak reference in this port
- * names a function, so the established form is `if (kal_net_connect) …' --- the
- * name decays to its address and the test is upon that address. Written the
- * same way for an object, the test READS the object, and where the definition
- * is absent the object is at address zero: the test intended to prevent a null
- * dereference WAS one. The address had to be taken, and this file existed in
- * part to say so.
- *
- * Version 0.9 makes every report an operation. The two kinds of symbol are one
- * kind, the special case is gone, and no caller has to remember which it is
- * holding. */
-extern __typeof(kal_process_props) kal_process_props __attribute__((__weak__));
-
-static inline kal_uintptr okm_process_props(void)
-{
-	return kal_process_props ? kal_process_props() : 0;
-}
 
 #else
 
-/* Nothing is provided, so nothing is claimed. */
-static inline kal_uintptr okm_process_props(void) { return 0; }
 
 static inline int okm_process_spawn(const struct kal_spawn*, const char*, kal_uintptr,
                                     const char**, const kal_uintptr*, kal_uintptr,
@@ -321,22 +297,17 @@ static inline int okm_process_wait(struct kal_process, int*,
 static inline int okm_process_terminate(struct kal_process) { return kal_err_not_supported; }
 static inline int okm_process_job_enter(struct kal_job*) { return kal_err_not_supported; }
 static inline int okm_process_job_terminate(struct kal_job) { return kal_err_not_supported; }
-static inline void okm_process_close(struct kal_process) {}
 
 #endif  /* OKM_HAS_PROCESS */
 
 #if OKM_HAS_PROCESS == 2
-extern __typeof(kal_process_close) kal_process_close __attribute__((__weak__));
 extern __typeof(kal_process_job_enter) kal_process_job_enter __attribute__((__weak__));
 extern __typeof(kal_process_job_terminate) kal_process_job_terminate __attribute__((__weak__));
-extern __typeof(kal_process_props) kal_process_props __attribute__((__weak__));
 extern __typeof(kal_process_spawn) kal_process_spawn __attribute__((__weak__));
 extern __typeof(kal_process_terminate) kal_process_terminate __attribute__((__weak__));
 extern __typeof(kal_process_wait) kal_process_wait __attribute__((__weak__));
-#define okm_process_close(...) (kal_process_close ? kal_process_close : okm_process_close)(__VA_ARGS__)
 #define okm_process_job_enter(...) (kal_process_job_enter ? kal_process_job_enter : okm_process_job_enter)(__VA_ARGS__)
 #define okm_process_job_terminate(...) (kal_process_job_terminate ? kal_process_job_terminate : okm_process_job_terminate)(__VA_ARGS__)
-#define okm_process_props(...) (kal_process_props ? kal_process_props : okm_process_props)(__VA_ARGS__)
 #define okm_process_spawn(...) (kal_process_spawn ? kal_process_spawn : okm_process_spawn)(__VA_ARGS__)
 #define okm_process_terminate(...) (kal_process_terminate ? kal_process_terminate : okm_process_terminate)(__VA_ARGS__)
 #define okm_process_wait(...) (kal_process_wait ? kal_process_wait : okm_process_wait)(__VA_ARGS__)

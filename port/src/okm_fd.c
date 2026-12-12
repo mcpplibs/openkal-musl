@@ -22,16 +22,11 @@
  * environment supplied, not of the program's cooperation.
  */
 #include "okm.h"
-/* For kal_process_channel_close: a channel end is owned and is released here.
- *
- * WEAK, for the reason okm_syscall.c states beside the same pair: a backend
- * that provides no `openkal.process' provides neither, and a strong reference
- * would make an interface clause 6.1 permits a backend to decline into one every
- * program must have. A descriptor of this kind cannot exist without the
- * operation that made it, so the test below can never fail in a program that has
- * one. */
+/* A pipe's end (kal_process_pipe) is owned and is released here, with the core's
+ * kal_close of KAL_KIND_STREAM_OWNED (openkal 0.27): no reference to
+ * `openkal.process' is made, so a backend that declines the interface is not made
+ * to provide it. */
 #include <openkal/process.h>
-extern __typeof(kal_process_channel_close) kal_process_channel_close __attribute__((__weak__));
 /* Attenuation (openkal 0.23), for okm_preopen_attenuate: weak by the same rule,
  * since a volume may not attenuate (KAL_FS_PROP_ATTENUATE) and an
  * implementation before 0.23 has no such name. */
@@ -272,9 +267,8 @@ static void close_owned(const struct okm_desc* p)
 	 * end cannot tolerate. Measured before this kind existed: a program that
 	 * wrote to a pipe, closed the write end and read again waited for ever,
 	 * because the end it closed was still open. */
-	else if (p->kind == OKM_CHANNEL && kal_process_channel_close) {
-		struct kal_stream s; s.h = p->stream;
-		kal_process_channel_close(s);
+	else if (p->kind == OKM_CHANNEL) {
+		kal_close((struct kal_handle){ KAL_KIND_STREAM_OWNED, p->stream });
 	}
 	/* A socket's own release is the one openkal operation that depends on which
 	 * of the four states it reached, so it is performed where those states are

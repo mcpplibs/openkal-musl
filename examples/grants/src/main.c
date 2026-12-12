@@ -173,7 +173,7 @@ int main(int argc, char** argv)
 	if (argc > 2 && !strcmp(argv[1], "--recording")) return recording(argv[2]);
 
 	printf("-- openkal-musl grants probe --\n");
-	if (!(kal_process_props() & KAL_PROCESS_PROP_GRANT_DIR)
+	if (!(kal_props(KAL_IFACE_PROCESS) & KAL_PROCESS_PROP_GRANT_DIR)
 	    || !(kal_fs_props(root()) & KAL_FS_PROP_ATTENUATE)) {
 		printf("this system grants no directories, or does not attenuate them\n-- failures: 0 --\n");
 		return 0;
@@ -199,7 +199,7 @@ int main(int argc, char** argv)
 	const int started = kal_process_spawn(&how, g_self + 1, strlen(g_self + 1), args, lens, 2, 0, 0, 0, 0, &p);
 	check(started == kal_ok, "the second program starts with the two");
 	if (started != kal_ok) printf("   %s is not started: %d\n", g_self, started);
-	if (started == kal_ok) { kal_process_wait(p, &status, &terminated); kal_process_close(p); }
+	if (started == kal_ok) { kal_process_wait(p, &status, &terminated); kal_close((struct kal_handle){KAL_KIND_PROCESS, (p).h}); }
 	printf("   the third program reported %d\n", status);
 	check(!terminated && status != 61, "a program it starts holds them read-only too: it creates nothing there");
 	check(!terminated && status == 60, "and is refused the creation");

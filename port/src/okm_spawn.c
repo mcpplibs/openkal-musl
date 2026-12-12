@@ -720,7 +720,7 @@ int __okm_spawn_common(pid_t* restrict res, const char* restrict path,
 	/* THE FILES A FILE ACTION OPENED ARE RELEASED HERE, AND THE STARTED
 	 * PROGRAM KEEPS ITS STREAM.
 	 *
-	 * That the second survives the first is what `kal_process_channel' already
+	 * That the second survives the first is what `kal_process_pipe' already
 	 * requires of an implementation in as many words --- "a parent that does not
 	 * release `theirs' after the spawn never observes the end of input on
 	 * `mine'" --- so a spawn that did not carry the stream across would make that

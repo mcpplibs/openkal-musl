@@ -141,7 +141,7 @@ extern __typeof(kal_exec_alloc_at) kal_exec_alloc_at __attribute__((__weak__));
 static void *host_reserve_at(void *at, okld_size n, void *ctx)
 {
 	(void)ctx;
-	if (!kal_exec_alloc_at || !(kal_exec_props() & KAL_EXEC_PROP_PLACE)) return 0;
+	if (!kal_exec_alloc_at || !(kal_props(KAL_IFACE_EXEC) & KAL_EXEC_PROP_PLACE)) return 0;
 	return kal_exec_alloc_at(at, n);
 }
 static int host_publish(void *r, okld_size off, okld_size n, void *ctx) { (void)ctx; return kal_exec_publish_part(r, off, n); }

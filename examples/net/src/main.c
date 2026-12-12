@@ -2,12 +2,12 @@
  *
  * THAT IS THE WHOLE OF THE CRITERION. This package's claim is that a program
  * written for POSIX runs above openkal without being rewritten, and a probe that
- * called `kal_net_connect' to check that `connect' works would be checking the
+ * called `kal_conn_open' to check that `connect' works would be checking the
  * wrong thing. Nothing below is conditional on which implementation is beneath;
  * the same source is what a program in the index would contain.
  *
  * What it exercises is three of the routes openkal 0.8 made possible and this
- * port added: the socket family upon `openkal.net', the datagram family upon
+ * port added: the socket family upon `openkal.conn', the datagram family upon
  * `openkal.datagram', and readiness upon `openkal.timeout'. Reported as
  * mcpplibs/openkal-linux#13. The fourth --- duplicating the calling image upon
  * `openkal.space' --- is examples/subprocess, because it is a different subject
@@ -68,7 +68,7 @@ int main(void)
 
 	/* PORT ZERO ASKS THE ENVIRONMENT TO CHOOSE, and a program that must
 	 * publish where it is listening has no other way to learn it. This is the
-	 * enquiry openkal.net added `kal_net_listener_local' for. */
+	 * enquiry `kal_conn_endpoint' answers for a listener. */
 	struct sockaddr_in got;
 	socklen_t glen = sizeof got;
 	check(getsockname(lis, (struct sockaddr*)&got, &glen) == 0

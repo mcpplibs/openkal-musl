@@ -322,7 +322,7 @@ kal_uintptr okm_open_flags(int open_flags);
 /* --- sockets, in okm_net.c -------------------------------------------------
  *
  * BSD SEPARATES `socket' FROM `connect' AND `bind'; openkal DOES NOT.
- * `kal_net_connect' produces a connection and there is no unbound socket to
+ * `kal_conn_open' produces a connection and there is no unbound socket to
  * produce first. So a descriptor made by `socket' holds nothing but the three
  * numbers it was given, and the openkal operation happens later --- at
  * `connect', or at `listen' once `bind' has recorded where. That deferral is
