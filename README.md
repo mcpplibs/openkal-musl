@@ -1,3 +1,6 @@
+> [!WARNING]
+> This repository has moved to [openkal-org/openkal-musl](https://github.com/openkal-org/openkal-musl), where it is maintained; this one gets no new releases.
+
 # openkal-musl
 
 musl 1.2.5 redirected onto [openkal](https://github.com/mcpplibs/openkal).
